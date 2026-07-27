@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { KboBoxScoreResponse } from './api';
 import { getLeagueTeams, getTeamByAbbr, getTeamByKey, resolveLeagueFromAbbr, type TeamCatalogEntry } from './teamCatalog';
 import { getTeamBrand, TeamEmblem } from './teamBranding';
-import type { League, Match, ScheduleBucket } from './types';
+import type { KboBoxScore, KboBoxScoreTable, League, Match, ScheduleBucket } from './types';
 
 type LeagueFilter = 'ALL' | League;
-type DetailTab = 'stats' | 'play' | 'standings';
+type DetailTab = 'stats' | 'play' | 'standings' | 'records';
 type TeamViewTab = 'recent' | 'upcoming' | 'news';
+type KboStatViewTab = 'batting' | 'pitching';
 
 type ApiState = {
   matches: Match[];
@@ -66,6 +68,19 @@ function App() {
     message: null,
     articles: [],
   });
+  const [kboBoxScoreState, setKboBoxScoreState] = useState<{
+    loading: boolean;
+    message: string | null;
+    boxScore: KboBoxScore | null;
+    gameId: string | null;
+  }>({
+    loading: false,
+    message: null,
+    boxScore: null,
+    gameId: null,
+  });
+  const [kboStatViewTab, setKboStatViewTab] = useState<KboStatViewTab>('batting');
+  const [kboStatTeamSide, setKboStatTeamSide] = useState<'away' | 'home'>('away');
 
   useEffect(() => {
     void fetchScoreboard();
@@ -174,6 +189,11 @@ function App() {
     }
   }, [selectedTeamKey, visibleTeamProfiles]);
 
+  useEffect(() => {
+    setKboStatViewTab('batting');
+    setKboStatTeamSide('away');
+  }, [selectedMatchId]);
+
   const selectedMatch = filteredMatches.find((match) => match.id === selectedMatchId) ?? filteredMatches[0] ?? null;
   const favoriteProfiles = favoriteTeams
     .map((abbr) => getTeamByAbbr(abbr, resolveLeagueFromAbbr(abbr)) ?? getTeamByAbbr(abbr))
@@ -185,6 +205,38 @@ function App() {
   }));
   const selectedTeam = (getTeamByKey(selectedTeamKey) ?? teamProfiles[0] ?? null) as TeamCatalogEntry | null;
   const scopedScheduleTeam = (scheduleTeamKey ? getTeamByKey(scheduleTeamKey) : null) as TeamCatalogEntry | null;
+  const selectedKboTable = useMemo(() => {
+    if (!kboBoxScoreState.boxScore || !selectedMatch || selectedMatch.league !== 'KBO') {
+      return null;
+    }
+
+    if (kboStatViewTab === 'batting') {
+      return kboStatTeamSide === 'away' ? kboBoxScoreState.boxScore.awayHitters : kboBoxScoreState.boxScore.homeHitters;
+    }
+
+    return kboStatTeamSide === 'away' ? kboBoxScoreState.boxScore.awayPitchers : kboBoxScoreState.boxScore.homePitchers;
+  }, [kboBoxScoreState.boxScore, kboStatTeamSide, kboStatViewTab, selectedMatch]);
+
+  const selectedKboTitle = useMemo(() => {
+    if (!selectedMatch || selectedMatch.league !== 'KBO') {
+      return '';
+    }
+
+    const teamName = kboStatTeamSide === 'away' ? selectedMatch.awayTeam : selectedMatch.homeTeam;
+    const category = kboStatViewTab === 'batting' ? '타자 기록' : '투수 기록';
+    return `${teamName} ${category}`;
+  }, [kboStatTeamSide, kboStatViewTab, selectedMatch]);
+  const visibleKboTable = useMemo(() => {
+    if (!selectedKboTable) {
+      return null;
+    }
+
+    if (kboStatViewTab !== 'pitching') {
+      return selectedKboTable;
+    }
+
+    return omitKboTableColumns(selectedKboTable, ['등판', '승', '패', '세']);
+  }, [kboStatViewTab, selectedKboTable]);
 
   const teamGames = useMemo(() => {
     if (!selectedTeam) {
@@ -269,6 +321,68 @@ function App() {
       cancelled = true;
     };
   }, [selectedTeam]);
+
+  useEffect(() => {
+    if (selectedMatch?.league !== 'KBO' || !selectedMatch.externalGameId) {
+      setKboBoxScoreState({
+        loading: false,
+        message: null,
+        boxScore: null,
+        gameId: null,
+      });
+      return;
+    }
+
+    let cancelled = false;
+
+    async function fetchKboBoxScore() {
+      setKboBoxScoreState({
+        loading: true,
+        message: null,
+        boxScore: null,
+        gameId: selectedMatch.externalGameId ?? null,
+      });
+
+      try {
+        const query = new URLSearchParams({
+          gameId: selectedMatch.externalGameId ?? '',
+          seasonId: selectedMatch.seasonId ?? selectedMatch.startDate?.slice(0, 4) ?? '',
+          seriesId: selectedMatch.seriesId ?? '0',
+          gameDate: selectedMatch.startDate?.slice(0, 10).replaceAll('-', '') ?? '',
+        });
+        const response = await fetch(`/api/kbo-boxscore?${query.toString()}`);
+        const payload = (await response.json()) as KboBoxScoreResponse;
+
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'KBO 박스스코어를 불러오지 못했습니다.');
+        }
+
+        if (!cancelled) {
+          setKboBoxScoreState({
+            loading: false,
+            message: payload.message,
+            boxScore: payload.boxScore,
+            gameId: selectedMatch.externalGameId ?? null,
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setKboBoxScoreState({
+            loading: false,
+            message: error instanceof Error ? error.message : 'KBO 박스스코어 요청 중 오류가 발생했습니다.',
+            boxScore: null,
+            gameId: selectedMatch.externalGameId ?? null,
+          });
+        }
+      }
+    }
+
+    void fetchKboBoxScore();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMatch?.externalGameId, selectedMatch?.league, selectedMatch?.seasonId, selectedMatch?.seriesId, selectedMatch?.startDate]);
 
   const summary = useMemo(() => {
     const liveCount = filteredMatches.filter((match) => match.status === 'LIVE').length;
@@ -553,33 +667,38 @@ function App() {
                 <button className={detailTab === 'standings' ? 'active' : ''} onClick={() => setDetailTab('standings')}>
                   Standings
                 </button>
+                <button className={detailTab === 'records' ? 'active' : ''} onClick={() => setDetailTab('records')}>
+                  Batter/Pitcher
+                </button>
               </div>
 
               {detailTab === 'stats' ? (
-                <div className="detail-grid">
-                  <section className="detail-card">
-                    <h4>Quick Notes</h4>
-                    <div className="notes-grid">
-                      <div>
-                        <span>League</span>
-                        <strong>{selectedMatch.league}</strong>
+                <>
+                  <div className="detail-grid">
+                    <section className="detail-card">
+                      <h4>Quick Notes</h4>
+                      <div className="notes-grid">
+                        <div>
+                          <span>League</span>
+                          <strong>{selectedMatch.league}</strong>
+                        </div>
+                        <div>
+                          <span>Last Update</span>
+                          <strong>{selectedMatch.lastUpdated}</strong>
+                        </div>
                       </div>
-                      <div>
-                        <span>Last Update</span>
-                        <strong>{selectedMatch.lastUpdated}</strong>
-                      </div>
-                    </div>
-                  </section>
+                    </section>
 
-                  <section className="detail-card">
-                    <h4>Team Stats</h4>
-                    <div className="bar-list">
-                      {selectedMatch.keyStats.map((stat) => (
-                        <StatBar key={stat.label} stat={stat} />
-                      ))}
-                    </div>
-                  </section>
-                </div>
+                    <section className="detail-card">
+                      <h4>Team Stats</h4>
+                      <div className="bar-list">
+                        {selectedMatch.keyStats.map((stat) => (
+                          <StatBar key={stat.label} stat={stat} />
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+                </>
               ) : null}
 
               {detailTab === 'play' ? (
@@ -610,6 +729,77 @@ function App() {
                     </div>
                   </div>
                 </section>
+              ) : null}
+
+              {detailTab === 'records' ? (
+                selectedMatch.league === 'KBO' ? (
+                  <div className="kbo-boxscore-stack">
+                    {kboBoxScoreState.loading ? <div className="empty-card">KBO 타자/투수 기록을 불러오는 중입니다.</div> : null}
+                    {!kboBoxScoreState.loading && !kboBoxScoreState.boxScore ? (
+                      <div className="empty-card">{kboBoxScoreState.message ?? '표시할 KBO 타자/투수 기록이 없습니다.'}</div>
+                    ) : null}
+                    {kboBoxScoreState.boxScore ? (
+                      <>
+                        {kboBoxScoreState.boxScore.notes.length > 0 ? (
+                          <section className="detail-card">
+                            <h4>Game Notes</h4>
+                            <div className="kbo-note-list">
+                              {kboBoxScoreState.boxScore.notes.map((note) => (
+                                <div key={`${note.label}-${note.value}`} className="kbo-note-item">
+                                  <span>{note.label}</span>
+                                  <strong>{note.value}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
+                        ) : null}
+
+                        <section className="detail-card">
+                          <div className="kbo-toolbar">
+                            <div className="kbo-toolbar-section">
+                              <span className="kbo-toolbar-label">기록 유형</span>
+                              <div className="kbo-toolbar-group">
+                                <button
+                                  className={`kbo-pill ${kboStatViewTab === 'batting' ? 'active' : ''}`}
+                                  onClick={() => setKboStatViewTab('batting')}
+                                >
+                                  타자 기록
+                                </button>
+                                <button
+                                  className={`kbo-pill ${kboStatViewTab === 'pitching' ? 'active' : ''}`}
+                                  onClick={() => setKboStatViewTab('pitching')}
+                                >
+                                  투수 기록
+                                </button>
+                              </div>
+                            </div>
+                            <div className="kbo-toolbar-section team-select">
+                              <span className="kbo-toolbar-label">팀 선택</span>
+                              <div className="kbo-toolbar-group">
+                                <button
+                                  className={`kbo-pill team-pill ${kboStatTeamSide === 'away' ? 'active' : ''}`}
+                                  onClick={() => setKboStatTeamSide('away')}
+                                >
+                                  {selectedMatch.awayTeam}
+                                </button>
+                                <button
+                                  className={`kbo-pill team-pill ${kboStatTeamSide === 'home' ? 'active' : ''}`}
+                                  onClick={() => setKboStatTeamSide('home')}
+                                >
+                                  {selectedMatch.homeTeam}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </section>
+
+                        {visibleKboTable ? <KboRecordTable title={selectedKboTitle} table={visibleKboTable} /> : null}
+                      </>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="empty-card">투타 기록 탭은 현재 KBO 경기에서만 제공됩니다.</div>
+                )
               ) : null}
             </>
           ) : (
@@ -802,6 +992,69 @@ function TeamGameCard({ match, selectedTeamAbbr }: { match: Match; selectedTeamA
       <p className="team-game-time">{match.startTime}</p>
     </article>
   );
+}
+
+function KboRecordTable({ title, table }: { title: string; table: KboBoxScoreTable }) {
+  const headers = table.headers;
+  const compact = headers.includes('평균자책점');
+
+  return (
+    <section className="detail-card">
+      <h4>{title}</h4>
+      <div className="kbo-record-table-wrap">
+        <table className={`kbo-record-table ${compact ? 'compact' : ''}`}>
+          <thead>
+            <tr>
+              {headers.map((header, index) => (
+                <th key={`${title}-header-${index}`}>{header}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, rowIndex) => (
+              <tr key={`${title}-row-${rowIndex}`}>
+                {row.map((cell, cellIndex) => (
+                  <td key={`${title}-cell-${rowIndex}-${cellIndex}`}>{cell || '—'}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {table.footer && table.footer.length > 0 ? (
+            <tfoot>
+              <tr>
+                {table.footer.map((cell, index) => (
+                  <td key={`${title}-foot-${index}`}>{cell || '—'}</td>
+                ))}
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function omitKboTableColumns(table: KboBoxScoreTable, omittedHeaders: string[]): KboBoxScoreTable {
+  const hidden = new Set(omittedHeaders);
+  const visibleIndexes = table.headers.reduce<number[]>((indexes, header, index) => {
+    if (!hidden.has(header.trim())) {
+      indexes.push(index);
+    }
+    return indexes;
+  }, []);
+
+  if (visibleIndexes.length === table.headers.length) {
+    return table;
+  }
+
+  const pickCells = (cells: string[]) => visibleIndexes.map((index) => cells[index] ?? '');
+
+  return {
+    ...table,
+    headers: pickCells(table.headers),
+    rows: table.rows.map(pickCells),
+    footer: table.footer ? pickCells(table.footer) : undefined,
+  };
 }
 
 function StatBar({

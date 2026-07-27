@@ -805,6 +805,146 @@ button {
   margin: 8px 0 0;
 }
 
+.kbo-boxscore-stack {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.kbo-toolbar {
+  display: flex;
+  justify-content: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.kbo-toolbar-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+
+.kbo-toolbar-section.team-select {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: rgba(126, 167, 255, 0.08);
+  border: 1px solid rgba(126, 167, 255, 0.18);
+  margin-left: 0;
+}
+
+.kbo-toolbar-label {
+  color: #7ea7ff;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.kbo-toolbar-group {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kbo-pill {
+  border: 0;
+  border-radius: 999px;
+  padding: 11px 16px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.62);
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.kbo-pill.active {
+  background: linear-gradient(135deg, #2d5fff, #1a46d9);
+  color: #fff;
+}
+
+.team-pill {
+  min-width: 120px;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kbo-pill:hover {
+  transform: translateY(-1px);
+}
+
+.kbo-note-list {
+  display: grid;
+  gap: 12px;
+}
+
+.kbo-note-item {
+  display: grid;
+  gap: 6px;
+}
+
+.kbo-note-item span {
+  color: rgba(233, 239, 255, 0.62);
+  font-size: 0.9rem;
+}
+
+.kbo-note-item strong {
+  line-height: 1.5;
+}
+
+.kbo-table-grid {
+  display: grid;
+  gap: 18px;
+}
+
+.kbo-record-table-wrap {
+  overflow-x: auto;
+}
+
+.kbo-record-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+
+.kbo-record-table.compact {
+  min-width: 700px;
+}
+
+.kbo-record-table th,
+.kbo-record-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.kbo-record-table.compact th,
+.kbo-record-table.compact td {
+  padding: 10px 8px;
+  font-size: 0.86rem;
+}
+
+.kbo-record-table th {
+  color: rgba(233, 239, 255, 0.62);
+  font-weight: 600;
+}
+
+.kbo-record-table td:first-child,
+.kbo-record-table td:nth-child(2),
+.kbo-record-table td:nth-child(3),
+.kbo-record-table th:first-child,
+.kbo-record-table th:nth-child(2),
+.kbo-record-table th:nth-child(3) {
+  text-align: left;
+}
+
+.kbo-record-table tfoot td {
+  font-weight: 700;
+  color: #f8fbff;
+}
+
 @media (max-width: 1400px) {
   .board-layout {
     grid-template-columns: 1fr;
@@ -853,5 +993,10 @@ button {
   .team-tools {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .kbo-toolbar {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

@@ -1,5 +1,5 @@
 import { fetchNbaGames, fetchNflGames } from './balldontlie.mjs';
-import { fetchKboScoreboard } from './kbo.mjs';
+import { fetchKboBoxScore, fetchKboScoreboard } from './kbo.mjs';
 import { fetchTeamNews } from './news.mjs';
 import { transformNbaGames, transformNflGames } from './transformers.mjs';
 
@@ -103,6 +103,43 @@ export async function buildTeamNewsPayload({ team, league = '', query = '' }) {
       payload: {
         articles: [],
         message: error instanceof Error ? error.message : '뉴스 요청 중 오류가 발생했습니다.',
+      },
+    };
+  }
+}
+
+export async function buildKboBoxScorePayload({ gameId, seasonId = '', seriesId = '0', gameDate = '' }) {
+  if (!gameId) {
+    return {
+      statusCode: 400,
+      payload: {
+        boxScore: null,
+        message: 'gameId 파라미터가 필요합니다.',
+      },
+    };
+  }
+
+  try {
+    const boxScore = await fetchKboBoxScore({
+      gameId,
+      seasonId,
+      seriesId,
+      gameDate,
+    });
+
+    return {
+      statusCode: 200,
+      payload: {
+        boxScore,
+        message: boxScore ? 'KBO 박스스코어를 불러왔습니다.' : '표시할 KBO 박스스코어가 없습니다.',
+      },
+    };
+  } catch (error) {
+    return {
+      statusCode: 502,
+      payload: {
+        boxScore: null,
+        message: error instanceof Error ? error.message : 'KBO 박스스코어 요청 중 오류가 발생했습니다.',
       },
     };
   }
